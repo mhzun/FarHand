@@ -1,0 +1,23 @@
+<!-- FarHand-Setup.exe（WiX 5 Burn bootstrapper）：承载 MSI 主包；
+     注意：WiX 5 的 Bal 扩展 schema 命名空间为 .../v5/wxs/bal（核心 wxs 仍为 v4 ns，见 RUNLOG 卡2）。
+     WebView2 运行时依赖检测为控制模式专属（spec-安装包生命周期），首版 MSI 不捆绑运行时，
+     控制模式宿主启动时自检并引导下载（写入 docs/uac-session0.md 与 README）。 -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:bal="http://wixtoolset.org/schemas/v5/wxs/bal">
+
+  <Bundle
+    Name="FarHand Setup"
+    Version="0.1.0"
+    Manufacturer="FarHand contributors"
+    UpgradeCode="d8c3e39c-6f52-4e2e-9b1a-77ad3f2c11d8"
+    Compressed="yes">
+
+    <BootstrapperApplicationRef Id="WixStandardBootstrapperApplication.RtfLicense">
+      <bal:WixStandardBootstrapperApplication LicenseFile="payload\license.rtf" />
+    </BootstrapperApplicationRef>
+
+    <Chain>
+      <MsiPackage SourceFile="farhand.msi" Id="FarHandMsi" ForcePerMachine="yes" Vital="yes" />
+    </Chain>
+
+  </Bundle>
+</Wix>

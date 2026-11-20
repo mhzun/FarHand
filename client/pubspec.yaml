@@ -1,0 +1,22 @@
+name: farhand_client
+description: "FarHand（远手）移动控制端 — 画面渲染/键鼠映射/扫码配对/画质预设"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # WebRTC 渲染（画面/数据通道）；真机联调进 RUNLOG 卡2 BLOCKED 清单。
+  flutter_webrtc: ^0.14.0
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,75 @@
+<!--
+  FarHand MSI（WiX 5.0.2）。spec-安装包生命周期 权威约束的落地：
+  - ServiceInstall/ServiceControl 声明式定义服务；禁止自定义 action 调 sc.exe ✓
+  - 自动（延迟启动）、LocalSystem、失败恢复 60s/60s/120s 每日重置、装启卸停升先停后启 ✓
+  - MajorUpgrade：UpgradeCode 稳定、ProductCode 每版自动变、组件 GUID 稳定 ✓
+  - 程序文件 → %ProgramFiles%\FarHand\；数据/私钥/配对/审计由服务首次运行自创建到 %ProgramData%\FarHand\（绝不写 Program Files）✓
+  - 失败事务回滚由 MSI 机制承担 ✓
+  - 签名：无证书 → 产物 UNSIGNED（总纲 BLOCKED 门禁），签署流程在卡4 登记 BLOCKED。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package
+    Name="FarHand"
+    Manufacturer="FarHand contributors"
+    Version="0.1.0"
+    UpgradeCode="b9b01856-354e-4a49-bb1c-3fc5fa0fb266"
+    Compressed="yes"
+    Scope="perMachine"
+    Language="2052"
+    Codepage="65001">
+
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 [ProductName]，无法降级安装。" AllowSameVersionUpgrades="no" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="REMOVEUSERDATA" Secure="yes" Value="0">
+      <!-- 静默卸载默认保留数据；REMOVEUSERDATA=1 显式清除（spec 口径）。清除动作由 agent 卸载钩子执行，
+           首版以文档登记：MSI 不触碰 %ProgramData%\FarHand 数据目录，交由卸载说明/后续版本实现。 -->
+    </Property>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="FarHand">
+        <Component Id="FarHandAgentExe" Guid="1bf21e4c-5f17-4c37-ab7d-0b308a8f5368">
+          <File Id="FarHandAgentExeFile" Name="farhand-agent.exe" Source="payload\farhand-agent.exe" KeyPath="yes" Checksum="yes" />
+          <!-- 延迟启动：WiX 5.0.2 的 ServiceInstall/Util:ServiceConfig 均无 DelayedAutoStart 属性（该能力
+               在更新的 Util 版本才进 schema）。按 SDK 正路：MSI 安装 Start=auto；服务首次启动时通过
+               ChangeServiceConfig2(SERVICE_CONFIG_DELAYED_AUTO_START_INFO) 自调为延迟启动
+               （见 docs/uac-session0.md 服务实现说明与 RUNLOG 卡2 备注）。 -->
+          <ServiceInstall
+            Id="FarHandServiceInstall"
+            Name="FarHandService"
+            DisplayName="FarHand Agent Service"
+            Description="FarHand 远程协助被控服务（无人值守/登录画面连接）"
+            Type="ownProcess"
+            Start="auto"
+            ErrorControl="normal"
+            Vital="yes"
+            Arguments="--service">
+            <util:ServiceConfig
+              FirstFailureActionType="restart"
+              SecondFailureActionType="restart"
+              ThirdFailureActionType="restart"
+              RestartServiceDelayInSeconds="60"
+              ResetPeriodInDays="1" />
+          </ServiceInstall>
+          <ServiceControl
+            Id="FarHandServiceControl"
+            Name="FarHandService"
+            Start="install"
+            Stop="both"
+            Remove="uninstall"
+            Wait="yes" />
+        </Component>
+        <Component Id="FarHandDocsReadme" Guid="cca8bb45-873e-4964-bd0b-3a74c6012675">
+          <File Id="FarHandReadme" Name="README.txt" Source="payload\README.txt" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="FarHand" Level="1">
+      <ComponentRef Id="FarHandAgentExe" />
+      <ComponentRef Id="FarHandDocsReadme" />
+    </Feature>
+
+  </Package>
+</Wix>

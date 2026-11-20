@@ -1,0 +1,9 @@
+[package]
+name = "farhand-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FarHand 控制端宿主（骨架）：模式入口与协议接线；WebView2 富 UI 装载为控制模式下一步（GNU 工具链下 WebView2 COM 层 BLOCKED，见 RUNLOG）"
+
+[dependencies]
+farhand-protocol = { path = "../protocol" }

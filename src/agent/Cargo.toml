@@ -1,0 +1,17 @@
+[package]
+name = "farhand-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FarHand 被控端服务骨架：目录规范 / 信任库 / 会话槽 / SendInput 注入 / 采集接口（采集管线联调需真机，见 RUNLOG BLOCKED）"
+
+[dependencies]
+farhand-protocol = { path = "../protocol" }
+# 注：不引入 serde/serde_json——本机 360 主动防御拦截其 build script（详见 RUNLOG 卡2），
+# 信任库改用手写 JSON 序列化（固定 schema，字段集小，风险可控）。
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_Input_KeyboardAndMouse",
+] }

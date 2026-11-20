@@ -1,0 +1,14 @@
+[package]
+name = "farhand-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FarHand 共享协议核心：防抢连接状态机 / 防自连接校验 / 画质协商 / 文件安全 / 帧编解码 / 设备身份"
+
+[dependencies]
+sha2 = "0.10"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+
+[dev-dependencies]
+hex = "0.4"
