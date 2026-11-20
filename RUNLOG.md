@@ -35,3 +35,53 @@ BLOCKED: 无（纯文档卡，无凭据依赖，符合"应当全 PASS"预期）
 - VS 2026 在装但无 C++ 工具集 → Rust 用 GNU 工具链（A-03）
 
 下一卡注意: 卡2 按 Worker → Rust → WiX → Flutter 顺序实现；Worker 断言 dry-run/npm test 不需账号；Rust 走 `cargo build --release --locked`（先 `cargo generate-lockfile` 再加 `--locked`）；flutter 命令必带镜像环境变量。
+
+## 卡2 · 实现 · 2026-11-21T01:35+08:00
+
+状态: PARTIAL（可自动化断言全部 PASS；其余项 BLOCKED 已登记，按总纲视同过卡）
+
+断言:
+
+| 断言 | 命令 | 退出码 | 产物 | 结论 |
+|---|---|---|---|---|
+| Worker dry-run | `npx wrangler deploy --dry-run --outdir dist-bundle`（server/ 内） | 0 | server/dist-bundle/index.js（RoomDO/RateLimitDO 导出齐备）；产物复用为集成测试输入 | PASS |
+| Worker 测试 | `npm test`（vitest + miniflare 编程式集成） | 0 | 24 用例全过（状态机 T/S 用例 14 + TURN 两分支 4 + miniflare 集成 6，含 409 码族/限流/fail-closed/WS join） | PASS |
+| Rust 构建 | `cargo build --release --locked --workspace` | 0 | target/release/farhand-agent.exe（381KB）+ farhand-host.exe | PASS |
+| Rust 测试 | `cargo test --locked --workspace` | 0 | 39 用例全过（protocol 29 + agent 10：T1-T11/S1-S4/参数链/帧编解码/文件安全/身份/信任库/画质） | PASS |
+| WiX MSI | `wix build -arch x64 -o farhand.msi farhand.wxs -ext WixToolset.Util.wixext.dll` | 0 | deploy/wix/farhand.msi（626KB，声明式服务安装/MajorUpgrade/失败恢复 60s60s120s） | PASS |
+| WiX Setup.exe | `wix build ... farhand-bundle.wxs -ext WixToolset.BootstrapperApplications.wixext.dll` | 2/5/94 | — | **BLOCKED**（详见下） |
+| Flutter 测试 | `flutter test` | 0 | 10 用例全过（S6 本机灰化 widget/S7 自扫/四档预设/降档阈值） | PASS |
+| Flutter APK | `flutter build apk --debug` | 0 | client/build/app/outputs/flutter-apk/app-debug.apk（182MB，debug 签名） | PASS |
+| iOS 构建 | `flutter build ios --no-codesign` | — | — | **BLOCKED**（非 macOS 环境，总纲门禁） |
+
+BLOCKED:
+
+| 缺什么 | 影响下游 |
+|---|---|
+| WiX 5.0.2 Bal 扩展在本机无法装载（裸 DLL -ext 时 Util 正常、Bal 注册 schema 失败；扩展缓存安装两次标 damaged——疑似 360 主动防御干扰下载校验/资源解压；v5 bal 命名空间为 .../v5/wxs/bal 已验证） | Burn 引导的 FarHand-Setup.exe 不产出；卡4 dist/windows-setup 只有 MSI 本体；CI 工作流中 Setup.exe 行仅在官方 Bal 可用环境执行 |
+| Authenticode 代码签名证书 | MSI/exe 均为 UNSIGNED；卡4 产物签名项继承 |
+| Android release 签名 | 仅 debug APK；release 包 BLOCKED |
+| macOS + Xcode | iOS 构建整体 BLOCKED（不是签名问题） |
+| WebView2 承载层构建验证（GNU 工具链 + 无真机 UI 会话） | 控制模式富 UI 运行验证；WebView2 依赖检测、Preact UI 装载进人工/后续 |
+| 采集管线/信令网络栈/服务运行时（真机联调） | WGC/DXGI 采集、跨会话 SendInput、WSS 客户端接入——接口与骨架已就绪（capture trait/inject SendInput/session 槽），运行验证进真机清单 |
+| Windows 交互会话 | UAC 画面、登录画面连接、重启重连（继承总纲门禁） |
+
+关键实现事实（下一卡依赖）:
+- 防抢连接状态机核心：`server/src/room-state.ts` 与 `src/protocol/src/session.rs` 双端同构（含 S5 语义：同设备同角色二次 join=DUPLICATE_JOIN；不同设备第二台=T2 SESSION_OCCUPIED；T11 媒体空闲与心跳活性分离）
+- 防自连接三层：第一层（Rust selfconnect + Worker join 校验）、第二层（DO 双键唯一 409）、第三层（Flutter DeviceListPage 灰化 + pairing.dart 自扫 S7）
+- TURN 两分支：有占位 Secret→签发（200, TTL 43200, ice_servers）；无 Secret→fail-closed 503 TURN_BLOCKED；限流超限→仅 STUN（200+RATE_LIMITED_STUN_ONLY）
+- 限流：RateLimitDO 滑窗（房间 10/min/IP、TURN 5/min/IP，键=CF-Connecting-IP）
+- 环境适配（本机特有，复跑需知）：Rust 走 TUNA 镜像；Flutter/gradle 用 aliyun+flutter-io.cn 镜像（settings.gradle.kts 引擎仓库置首，项目级仓库被全局 init 的 PREFER_SETTINGS 忽略）；flutter_webrtc 需 NDK r28b+platform-31+CMake 3.22.1（已装）+compileSdk 抬至 36（androidx 34+ 要求）+ kotlin.incremental=false（Windows 缓存锁）
+- serde_core 被 360 拦截 → agent crate 手写 JSON 序列化（trust.rs）
+- MSI 生命周期真机测试尝试：msiexec /qn 挂起 >10min（360 安装防护），判 BLOCKED（报告 docs/reports/installer-lifecycle-tests.md）
+
+产物清单:
+- server/：wrangler.toml、src/{index,turn,audit,room-state}.ts、src/do/{room,ratelimit}.ts、test/×3（24 用例）、dist-bundle/
+- src/protocol：lib/params/errors/identity/session(+tests)/selfconnect/quality/filesafety/frame
+- src/agent：main/paths/trust/inject/capture；src/host：main（selfcheck）
+- deploy/wix/：farhand.wxs、farhand-bundle.wxs、farhand.msi、payload/
+- client/：Flutter 工程（core/models、core/pairing、ui/device_list_page、ui/quality_panel、test/×2）
+- .github/workflows/ci.yml、.env.example、docs/uac-session0.md、scripts/{check-dist.mjs,test-msi-lifecycle.sh,extract_wixlibs.py}
+- client/build/app/outputs/flutter-apk/app-debug.apk（进卡4 dist）
+
+下一卡注意: 卡3 报告直接引用本轮命令复跑（全部可重放）；覆盖率 cargo-llvm-cov 安装三次被 360 拦截（os error 5）→ 覆盖率断言 BLOCKED，列缺口清单不伪造数字；MSI 生命周期 BLOCKED（360 安装防护）；S1-S7/T1-T11 以 contracts.md 为基准逐条对照双端用例。

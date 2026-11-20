@@ -1,0 +1,82 @@
+# FarHand CI（卡4 交付：工作流文件；实际 artifact 产出需 GitHub 仓库凭据 → 本轮 BLOCKED，本地 dist 打包承担）
+# 产物绝不进 git：dist/ 在 .gitignore；CI 从 dist/ 各子目录打包 artifact 并上传 GitHub Release。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  worker:
+    name: Worker 测试 + dry-run
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npm test
+      - run: npx wrangler deploy --dry-run --outdir dist-bundle
+
+  rust:
+    name: Rust 构建与测试
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --workspace
+      - run: cargo build --release --locked --workspace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farhand-agent-exe
+          path: target/release/farhand-agent.exe
+
+  flutter:
+    name: Flutter 测试 + debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter test
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farhand-android-debug-apk
+          path: client/build/app/outputs/flutter-apk/app-debug.apk
+
+  packaging:
+    name: MSI + Setup.exe + dist 汇总
+    needs: [rust]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet tool install --global wix --version 5.0.2
+      - run: cargo build --release --locked --workspace
+      # WiX 打包 + 三件套校验 + dist 打包（卡4 scripts）
+      - run: |
+          Copy-Item target\release\farhand-agent.exe deploy\wix\payload\
+          wix build -arch x64 -o deploy\wix\farhand.msi deploy\wix\farhand.wxs -ext WixToolset.Util.wixext
+          wix build -arch x64 -o deploy\wix\FarHand-Setup.exe deploy\wix\farhand-bundle.wxs -ext WixToolset.Bal.wixext
+      - run: node scripts/check-dist.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farhand-dist
+          path: |
+            dist/windows-setup/
+            dist/windows-portable/
+            dist/cloudflare/
+            dist/checksums/
