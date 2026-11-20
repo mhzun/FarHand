@@ -8,7 +8,9 @@ var SESSION_PARAMS = {
   deadThresholdSec: 45,
   reconnectWindowSec: 15,
   idleClearSec: 600,
-  takeoverGraceSec: 3
+  takeoverGraceSec: 3,
+  pendingDecisionTtlSec: 60
+  // T3 排队处置超时（spec 参数表未列，A-34 保守默认：60s 自动拒绝，待确认）
 };
 function randomToken() {
   return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
@@ -29,6 +31,7 @@ var SessionSlot = class {
   controller = null;
   agent = null;
   pending = [];
+  pendingSince = 0;
   pendingTakeoverFrom = null;
   takeoverDeadline = 0;
   lastMediaActivity = 0;
@@ -105,6 +108,7 @@ var SessionSlot = class {
         return { ok: false, code: "SESSION_OCCUPIED" };
       case "queue":
         this.pending.push({ ...identity, leaseToken: "", leaseExpiry: 0, lastHeartbeat: t, sentCandidates: /* @__PURE__ */ new Set() });
+        this.pendingSince = t;
         this.state = "occupied_pending";
         this.a("session_occupied", "deny", { queued: true });
         return { ok: false, code: "SESSION_OCCUPIED" };
@@ -170,6 +174,32 @@ var SessionSlot = class {
       return "ICE_LOOPBACK";
     }
     return null;
+  }
+  // ---- T3 排队处置（托盘三按钮）：同意→接管流程；拒绝→回 OCCUPIED；超时→自动拒绝 ----
+  acceptPending() {
+    if (this.pending.length === 0 || !this.agent || !this.controller) return false;
+    const first = this.pending.shift();
+    this.pendingTakeoverFrom = { ...first, leaseToken: "", leaseExpiry: 0, lastHeartbeat: this.t(), sentCandidates: /* @__PURE__ */ new Set() };
+    this.takeoverDeadline = this.t() + SESSION_PARAMS.takeoverGraceSec;
+    this.a("session_takeover", "allow", { kind: "queue_accept", graceSec: SESSION_PARAMS.takeoverGraceSec });
+    return true;
+  }
+  denyPending() {
+    if (this.pending.length === 0) return false;
+    this.pending = [];
+    if (this.state === "occupied_pending") this.state = "occupied";
+    this.a("session_occupied", "allow", { kind: "queue_deny" });
+    return true;
+  }
+  expirePending() {
+    const t = this.t();
+    if (this.state === "occupied_pending" && this.pending.length > 0 && t - this.pendingSince >= SESSION_PARAMS.pendingDecisionTtlSec) {
+      this.pending = [];
+      if (this.state === "occupied_pending") this.state = "occupied";
+      this.a("session_occupied", "deny", { kind: "queue_timeout", ttlSec: SESSION_PARAMS.pendingDecisionTtlSec });
+      return true;
+    }
+    return false;
   }
   // ---- 接管（T4/T5/T9）----
   takeoverRequest(by, preauthorized, reason) {
@@ -262,6 +292,7 @@ var SessionSlot = class {
     if (this.state === "occupied" && this.agent && t - this.lastMediaActivity >= SESSION_PARAMS.idleClearSec) {
       out.idleCleared = this.idleReport().cleared;
     }
+    if (this.expirePending()) out.pendingExpired = true;
     if (this.state === "terminating") this.finishTermination();
     return out;
   }
@@ -513,6 +544,66 @@ async function handleTurnCredential(request, env, limiter) {
 }
 __name(handleTurnCredential, "handleTurnCredential");
 
+// src/admin-auth.ts
+var PBKDF2_ITERATIONS = 6e5;
+var SALT_BYTES = 16;
+var DK_LEN = 32;
+async function pbkdf2(password, salt, pepper, iterations) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password + pepper),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    baseKey,
+    DK_LEN * 8
+  );
+  return new Uint8Array(bits);
+}
+__name(pbkdf2, "pbkdf2");
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) {
+    let d = 1;
+    for (let i = 0; i < b.length; i++) d |= (b[i] ?? 0) ^ 0;
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+__name(timingSafeEqual, "timingSafeEqual");
+function unpackHash(stored) {
+  const parts = stored.split("$");
+  if (parts.length !== 3) return null;
+  const [it, s, h] = parts;
+  const salt = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const hash = Uint8Array.from(atob(h), (c) => c.charCodeAt(0));
+  return { iterations: parseInt(it, 10), salt, hash };
+}
+__name(unpackHash, "unpackHash");
+async function verifyAdminLogin(password, env) {
+  const pepper = env.PBKDF2_PEPPER ?? "";
+  const stored = env.ADMIN_PASSWORD_HASH;
+  if (stored) {
+    const unpacked = unpackHash(stored);
+    if (unpacked && unpacked.iterations >= PBKDF2_ITERATIONS) {
+      const attempt = await pbkdf2(password, unpacked.salt, pepper, unpacked.iterations);
+      const ok = timingSafeEqual(attempt, unpacked.hash);
+      audit("login", ok ? "allow" : "deny", { kind: "admin" });
+      return { ok, iterationsUsed: unpacked.iterations };
+    }
+  }
+  const fakeSalt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  await pbkdf2(password, fakeSalt, pepper, PBKDF2_ITERATIONS);
+  audit("login", "deny", { kind: "admin", reason: "no_account" });
+  return { ok: false, iterationsUsed: PBKDF2_ITERATIONS };
+}
+__name(verifyAdminLogin, "verifyAdminLogin");
+
 // src/index.ts
 var LIMITS = { roomPerMin: 10, turnPerMin: 5 };
 function clientIp(request) {
@@ -577,6 +668,19 @@ var index_default = {
         }
       };
       return handleTurnCredential(request, env, limiterWithPrecheck);
+    }
+    if (url.pathname === "/api/admin/login" && request.method === "POST") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ error: { code: "INVALID_MESSAGE", message: "bad json" } }, { status: 400 });
+      }
+      const r = await verifyAdminLogin(String(body?.password ?? ""), env);
+      return Response.json(
+        { ok: r.ok },
+        { status: r.ok ? 200 : 401, headers: r.ok ? { "Set-Cookie": "__Host-farhand_admin=1; HttpOnly; Secure; SameSite=Lax; Path=/" } : {} }
+      );
     }
     if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/admin")) {
       return Response.json({

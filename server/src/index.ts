@@ -3,6 +3,7 @@
 import { RoomDO } from "./do/room";
 import { RateLimitDO } from "./do/ratelimit";
 import { handleTurnCredential, type LimiterLike } from "./turn";
+import { verifyAdminLogin } from "./admin-auth";
 import { audit } from "./audit";
 
 export { RoomDO, RateLimitDO };
@@ -11,6 +12,8 @@ interface Env {
   ROOM_DO: DurableObjectNamespace;
   LIMITER_DO: DurableObjectNamespace;
   TURN_API_KEY?: string;
+  PBKDF2_PEPPER?: string;
+  ADMIN_PASSWORD_HASH?: string;
 }
 
 const LIMITS = { roomPerMin: 10, turnPerMin: 5 };
@@ -83,6 +86,21 @@ export default {
         },
       };
       return handleTurnCredential(request, env, limiterWithPrecheck);
+    }
+
+    if (url.pathname === "/api/admin/login" && request.method === "POST") {
+      // 边缘由 Cloudflare Access 圈定（部署前置项）；此登录为其后兜底，走总纲密码红线。
+      let body: { password?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return Response.json({ error: { code: "INVALID_MESSAGE", message: "bad json" } }, { status: 400 });
+      }
+      const r = await verifyAdminLogin(String(body?.password ?? ""), env);
+      return Response.json(
+        { ok: r.ok },
+        { status: r.ok ? 200 : 401, headers: r.ok ? { "Set-Cookie": "__Host-farhand_admin=1; HttpOnly; Secure; SameSite=Lax; Path=/" } : {} },
+      );
     }
 
     if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/admin")) {

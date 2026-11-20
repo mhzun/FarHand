@@ -1,1 +1,1 @@
-This folder contains the built output assets for the worker "farhand-server" generated at 2026-11-20T16:27:12.498Z.
+This folder contains the built output assets for the worker "farhand-server" generated at 2026-11-20T17:34:45.149Z.

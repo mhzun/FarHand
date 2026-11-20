@@ -61,6 +61,7 @@ pub struct TickOutcome {
     pub reconnect_expired: bool,
     pub takeover_grace_expired: bool,
     pub idle_cleared: bool,
+    pub pending_expired: bool,
 }
 
 struct SlotPeer {
@@ -109,6 +110,7 @@ pub struct SessionSlot {
     controller: Option<SlotPeer>,
     agent: Option<SlotPeer>,
     pending: Vec<SlotPeer>,
+    pending_since: u64,
     pending_takeover_from: Option<SlotPeer>,
     takeover_deadline: u64,
     last_media_activity: u64,
@@ -129,6 +131,7 @@ impl SessionSlot {
             controller: None,
             agent: None,
             pending: Vec::new(),
+            pending_since: 0,
             pending_takeover_from: None,
             takeover_deadline: 0,
             last_media_activity: 0,
@@ -225,6 +228,7 @@ impl SessionSlot {
             }
             SecondControllerPolicy::Queue => {
                 self.pending.push(SlotPeer::new(identity, t, None));
+                self.pending_since = t;
                 self.state = SlotState::OccupiedPending;
                 self.a("session_occupied", "deny");
                 JoinResult::Err(ErrorCode::SessionOccupied)
@@ -328,6 +332,49 @@ impl SessionSlot {
             }
         }
         None
+    }
+
+    // ---- T3 排队处置（托盘三按钮）：同意→接管流程；拒绝→回 OCCUPIED；超时→自动拒绝 ----
+    pub fn accept_pending(&mut self) -> bool {
+        if self.pending.is_empty() || self.agent.is_none() || self.controller.is_none() {
+            return false;
+        }
+        let first = self.pending.remove(0);
+        let t = self.t();
+        self.pending_takeover_from = Some(SlotPeer::new(first.identity, t, None));
+        self.takeover_deadline = t + params::TAKEOVER_GRACE_SEC;
+        self.a("session_takeover", "allow");
+        true
+    }
+
+    pub fn deny_pending(&mut self) -> bool {
+        if self.pending.is_empty() {
+            return false;
+        }
+        self.pending.clear();
+        if self.state == SlotState::OccupiedPending {
+            self.state = SlotState::Occupied;
+        }
+        self.a("session_occupied", "allow");
+        true
+    }
+
+    pub fn expire_pending(&mut self) -> bool {
+        let t = self.t();
+        // 仅原会话仍存活（occupied_pending）时超时自动拒绝；判死/收尾时排队者按序准入优先（T8）。
+        if self.state == SlotState::OccupiedPending
+            && !self.pending.is_empty()
+            && t.saturating_sub(self.pending_since) >= params::PENDING_DECISION_TTL_SEC
+        {
+            self.pending.clear();
+            if self.state == SlotState::OccupiedPending {
+                self.state = SlotState::Occupied;
+            }
+            self.a("session_occupied", "deny");
+            true
+        } else {
+            false
+        }
     }
 
     /// 接管请求：T4 预授权成功 / T5 越权拒绝 / T9 并发冲突。
@@ -449,6 +496,10 @@ impl SessionSlot {
             && t.saturating_sub(self.last_media_activity) >= params::IDLE_CLEAR_SEC
         {
             out.idle_cleared = self.idle_report();
+        }
+        // T3：排队处置超时自动拒绝
+        if self.expire_pending() {
+            out.pending_expired = true;
         }
         if self.state == SlotState::Terminating {
             self.finish_termination();

@@ -42,6 +42,41 @@ describe("防抢连接 T 用例（Worker 侧状态机）", () => {
     expect(slot.controllerPeer()?.deviceId).toBe(B.deviceId);
   });
 
+  it("T3 排队处置：同意→接管流程；拒绝→回 OCCUPIED；超时→自动拒绝", () => {
+    // 拒绝分支：清队回 OCCUPIED
+    const a = makeSlot("queue");
+    a.slot.join("agent", a.A);
+    a.slot.join("controller", a.B);
+    a.slot.join("controller", a.C);
+    expect(a.slot.snapshot().pendingCount).toBe(1);
+    expect(a.slot.denyPending()).toBe(true);
+    expect(a.slot.snapshot()).toMatchObject({ state: "occupied", pendingCount: 0 });
+
+    // 同意分支：进入接管流程（3s 宽限 → 旧清位 → 新建立）
+    const b = makeSlot("queue");
+    b.slot.join("agent", b.A);
+    b.slot.join("controller", b.B);
+    b.slot.join("controller", b.C);
+    expect(b.slot.acceptPending()).toBe(true);
+    b.warp(3);
+    expect(b.slot.tick().takeoverGraceExpired).toBe(true);
+    b.slot.tick();
+    expect(b.slot.join("controller", b.C).ok).toBe(true);
+    expect(b.slot.snapshot().state).toBe("occupied");
+
+    // 超时分支：60s 无处置（心跳保活）→ 自动拒绝回 OCCUPIED
+    const c = makeSlot("queue");
+    c.slot.join("agent", c.A);
+    const cj = c.slot.join("controller", c.B) as { ok: true; leaseToken: string };
+    c.slot.join("controller", c.C);
+    for (let i = 0; i < 6; i++) {
+      c.warp(10);
+      c.slot.heartbeat("controller", c.B, cj.leaseToken);
+    }
+    expect(c.slot.tick().pendingExpired).toBe(true);
+    expect(c.slot.snapshot()).toMatchObject({ state: "occupied", pendingCount: 0 });
+  });
+
   it("T4 强制接管（已预授权）：宽限→旧清位→新建立", () => {
     const { slot, warp, A, B, C } = makeSlot();
     slot.join("agent", A);

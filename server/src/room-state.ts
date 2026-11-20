@@ -12,6 +12,7 @@ export const SESSION_PARAMS = {
   reconnectWindowSec: 15,
   idleClearSec: 600,
   takeoverGraceSec: 3,
+  pendingDecisionTtlSec: 60, // T3 排队处置超时（spec 参数表未列，A-34 保守默认：60s 自动拒绝，待确认）
 } as const;
 
 export type Role = "controller" | "agent";
@@ -67,6 +68,7 @@ export type TickOutcome = {
   reconnectedExpired?: boolean;
   takeoverGraceExpired?: boolean;
   idleCleared?: boolean;
+  pendingExpired?: boolean;
 };
 
 interface SlotPeer extends PeerIdentity {
@@ -87,6 +89,7 @@ export class SessionSlot {
   private controller: SlotPeer | null = null;
   private agent: SlotPeer | null = null;
   private pending: SlotPeer[] = [];
+  private pendingSince = 0;
   private pendingTakeoverFrom: SlotPeer | null = null;
   private takeoverDeadline = 0;
   private lastMediaActivity = 0;
@@ -185,6 +188,7 @@ export class SessionSlot {
         return { ok: false, code: "SESSION_OCCUPIED" };
       case "queue":
         this.pending.push({ ...identity, leaseToken: "", leaseExpiry: 0, lastHeartbeat: t, sentCandidates: new Set() });
+        this.pendingSince = t;
         this.state = "occupied_pending";
         this.a("session_occupied", "deny", { queued: true });
         return { ok: false, code: "SESSION_OCCUPIED" };
@@ -256,6 +260,42 @@ export class SessionSlot {
       return "ICE_LOOPBACK";
     }
     return null;
+  }
+
+  // ---- T3 排队处置（托盘三按钮）：同意→接管流程；拒绝→回 OCCUPIED；超时→自动拒绝 ----
+  acceptPending(): boolean {
+    if (this.pending.length === 0 || !this.agent || !this.controller) return false;
+    const first = this.pending.shift()!;
+    // 走接管流程（被控端同意 = 授予本次接管权限）
+    this.pendingTakeoverFrom = { ...first, leaseToken: "", leaseExpiry: 0, lastHeartbeat: this.t(), sentCandidates: new Set() };
+    this.takeoverDeadline = this.t() + SESSION_PARAMS.takeoverGraceSec;
+    this.a("session_takeover", "allow", { kind: "queue_accept", graceSec: SESSION_PARAMS.takeoverGraceSec });
+    return true;
+  }
+
+  denyPending(): boolean {
+    if (this.pending.length === 0) return false;
+    this.pending = [];
+    if (this.state === "occupied_pending") this.state = "occupied"; // 回 OCCUPIED（原会话不受影响）
+    this.a("session_occupied", "allow", { kind: "queue_deny" });
+    return true;
+  }
+
+  expirePending(): boolean {
+    const t = this.t();
+    // 仅原会话仍存活（occupied_pending）时超时自动拒绝；会话已判死/收尾（reconnecting/terminating）时
+    // 不抢在空位准入前清队（T8 排队者按序准入优先）。
+    if (
+      this.state === "occupied_pending" &&
+      this.pending.length > 0 &&
+      t - this.pendingSince >= SESSION_PARAMS.pendingDecisionTtlSec
+    ) {
+      this.pending = [];
+      if (this.state === "occupied_pending") this.state = "occupied";
+      this.a("session_occupied", "deny", { kind: "queue_timeout", ttlSec: SESSION_PARAMS.pendingDecisionTtlSec });
+      return true;
+    }
+    return false;
   }
 
   // ---- 接管（T4/T5/T9）----
@@ -360,6 +400,8 @@ export class SessionSlot {
     if (this.state === "occupied" && this.agent && t - this.lastMediaActivity >= SESSION_PARAMS.idleClearSec) {
       out.idleCleared = this.idleReport().cleared;
     }
+    // T3：排队处置超时自动拒绝
+    if (this.expirePending()) out.pendingExpired = true;
     if (this.state === "terminating") this.finishTermination();
     return out;
   }

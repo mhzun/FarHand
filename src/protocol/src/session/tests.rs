@@ -83,6 +83,48 @@ fn t2_second_controller_rejected_by_default() {
 }
 
 #[test]
+fn t3_pending_decision_three_branches() {
+    // 拒绝分支：清队回 OCCUPIED
+    let (mut slot, _clock, _a) = fixture(SecondControllerPolicy::Queue);
+    slot.join(Role::Agent, ident(DID_A, FP_A));
+    slot.join(Role::Controller, ident(DID_B, FP_B));
+    slot.join(Role::Controller, ident(DID_C, FP_C));
+    assert_eq!(slot.pending_len(), 1);
+    assert!(slot.deny_pending());
+    assert_eq!(slot.state, SlotState::Occupied);
+    assert_eq!(slot.pending_len(), 0);
+
+    // 同意分支：进入接管流程（3s 宽限 → 旧清位 → 新建立）
+    let (mut s2, clock2, _a2) = fixture(SecondControllerPolicy::Queue);
+    s2.join(Role::Agent, ident(DID_A, FP_A));
+    s2.join(Role::Controller, ident(DID_B, FP_B));
+    s2.join(Role::Controller, ident(DID_C, FP_C));
+    assert!(s2.accept_pending());
+    clock2.warp(3);
+    assert!(s2.tick().takeover_grace_expired);
+    s2.tick();
+    assert!(matches!(s2.join(Role::Controller, ident(DID_C, FP_C)), JoinResult::Ok { .. }));
+    assert_eq!(s2.state, SlotState::Occupied);
+
+    // 超时分支：60s 无处置（心跳保活）→ 自动拒绝回 OCCUPIED
+    let (mut s3, clock3, a3) = fixture(SecondControllerPolicy::Queue);
+    s3.join(Role::Agent, ident(DID_A, FP_A));
+    let tok3 = match s3.join(Role::Controller, ident(DID_B, FP_B)) {
+        JoinResult::Ok { lease_token: Some(t) } => t,
+        o => panic!("{o:?}"),
+    };
+    s3.join(Role::Controller, ident(DID_C, FP_C));
+    for _ in 0..6 {
+        clock3.warp(10);
+        s3.heartbeat(&tok3).unwrap();
+    }
+    assert!(s3.tick().pending_expired);
+    assert_eq!(s3.state, SlotState::Occupied);
+    assert_eq!(s3.pending_len(), 0);
+    assert!(a3.contains("session_occupied", "deny"));
+}
+
+#[test]
 fn t4_preauthorized_takeover_flow() {
     let (mut slot, clock, _a) = fixture(SecondControllerPolicy::Reject);
     slot.join(Role::Agent, ident(DID_A, FP_A));

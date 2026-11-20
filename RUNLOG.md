@@ -85,3 +85,41 @@ BLOCKED:
 - client/build/app/outputs/flutter-apk/app-debug.apk（进卡4 dist）
 
 下一卡注意: 卡3 报告直接引用本轮命令复跑（全部可重放）；覆盖率 cargo-llvm-cov 安装三次被 360 拦截（os error 5）→ 覆盖率断言 BLOCKED，列缺口清单不伪造数字；MSI 生命周期 BLOCKED（360 安装防护）；S1-S7/T1-T11 以 contracts.md 为基准逐条对照双端用例。
+
+## 卡3 · 测试 · 2026-11-21T01:50+08:00
+
+状态: PARTIAL（可自动化断言全部 PASS；覆盖率与真机类 BLOCKED 已登记，按总纲视同过卡）
+
+断言:
+
+| 断言 | 命令 | 退出码 | 产物 | 结论 |
+|---|---|---|---|---|
+| Rust 测试报告 | `cargo test --locked --workspace` | 0 | docs/reports/rust-tests.md（40 用例：T1-T11+S1-S4+帧/文件安全/身份/信任库/画质/参数链） | PASS |
+| Worker 测试报告 | `npm test` | 0 | docs/reports/worker-tests.md（30 用例：状态机 16 + TURN 4 + admin-auth 5 + 集成 5） | PASS |
+| Flutter 测试报告 | `flutter test --coverage` | 0 | docs/reports/flutter-tests.md（10 用例；行覆盖 85.5%，pairing 84%/device_list 100% ≥80% ✓） | PASS |
+| 契约测试报告 | （对照 docs/contracts.md 汇总） | — | docs/reports/contract-tests.md（S1-S7 7/7、T1-T11 11/11 双端锁定；TURN/帧/信令字段对照） | PASS |
+| 安装包生命周期报告 | scripts/test-msi-lifecycle.sh | — | docs/reports/installer-lifecycle-tests.md（BLOCKED：360 安装防护拦截 msiexec /qn，日志 0 字节，无半装） | **BLOCKED** |
+| 覆盖率（Rust） | `cargo install cargo-llvm-cov` ×3 | 101×3 | — | **BLOCKED**（360 拦截编译产物；tarpaulin 不支持 Windows；不伪造数字） |
+| 汇总 | — | — | docs/reports/summary.md（80 用例 80 PASS 0 FAIL；BLOCKED 9 项与人工清单一一对应） | PASS |
+
+本卡新增实现（为满足安全用例组，测试驱动补齐）:
+- server/src/admin-auth.ts：PBKDF2-HMAC-SHA256 600000 迭代 + 盐 + pepper；无账号跑同迭代数假哈希防枚举；恒时比较；/api/admin/login 挂接（Set-Cookie __Host- 前缀）
+- SessionSlot 双端补 T3 排队处置三分支：acceptPending（同意→接管流程）/denyPending（拒绝→回 OCCUPIED）/expirePending（60s 超时自动拒绝，A-34 待确认；仅在原会话存活时触发——T8 准入优先）
+- 新增用例：TS T3+admin-auth×5、Rust t3（净增 12 用例，总 80）
+
+BLOCKED:
+
+| 缺什么 | 影响下游 |
+|---|---|
+| cargo-llvm-cov 可安装性（360 拦截 ×3） | Rust 行覆盖率报告（≥80% 判定无法给出数字）；人工放行后 `cargo llvm-cov --locked --html` 重跑 |
+| 360 安装防护放行 | MSI 装/修/卸全部命令级用例（脚本就绪，放行即跑） |
+| WebRTC 媒体栈接线 + 真实网络会话 | 端到端 P2P 双进程集成用例 |
+| Linux root | tc/netem 弱网（已降级为单元级阈值模拟并标注） |
+| 真机 | UAC/登录画面/重启重连/MSI 交互弹窗/真机 UI/内存曲线 |
+| macOS + Xcode | iOS 用例（继承卡2） |
+| Cloudflare Access 部署 + 配对信令流 | login/pair 审计完整链路（继承） |
+
+产物清单: docs/reports/×6（rust/worker/flutter/contract/installer-lifecycle/summary）、server/src/admin-auth.ts、
+server/test/admin-auth.test.ts、session 三方法双端、scripts/lcov-summary.py、client/coverage/lcov.info
+
+下一卡注意: 卡4 按 spec-dist规范 组装 dist/ 三件套（MSI+agent+host exe+APK+Worker bundle），run scripts/check-dist.mjs 断言；签名全 UNSIGNED 标注；CI artifact 项 BLOCKED（无 GitHub 仓库）。
