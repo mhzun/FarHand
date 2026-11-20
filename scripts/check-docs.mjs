@@ -7,7 +7,7 @@ import { join } from "node:path";
 const ROOT = process.cwd();
 const BANNER = "不宣称交付签名产物或真机验证结果";
 
-// 卡1 蓝图清单；卡5 在此数组扩展收尾文档清单。
+// 卡1 蓝图清单；卡5 已扩展收尾文档清单（全部必备项见下）。
 const DOCS = [
   { file: "docs/architecture.md", mustContain: ["组件拓扑", "mermaid", "信任边界"] },
   { file: "docs/dist-layout.md", mustContain: ["spec-dist规范"] },
@@ -16,6 +16,23 @@ const DOCS = [
   { file: "docs/turn-cost.md", mustContain: ["0.05", "待核实", "1TB"] },
   { file: "docs/wix-rationale.md", mustContain: ["v3", "MajorUpgrade", "Burn"] },
   { file: "docs/build-environment.md", mustContain: ["工具链", "BLOCKED"] },
+  // ── 卡5 收尾清单 ──
+  { file: "docs/release.md", mustContain: ["assemble-dist", "dist/", "GitHub Release"] },
+  { file: "docs/api.md", mustContain: ["turn/credential", "CF-Connecting-IP", "429"] },
+  { file: "docs/datachannel-protocol.md", mustContain: ["selfcheck.hello", "16 字节", "0x06"] },
+  { file: "docs/self-connect.md", mustContain: ["三层", "SELF_CONNECTION", "ROLE_CONFLICT"] },
+  { file: "docs/ui-choice.md", mustContain: ["WebView2", "Preact", "400MB", "≤80MB"] },
+  { file: "docs/user-guide.md", mustContain: ["farhand.msi", "请求值非保证值", "--init"] },
+  { file: "docs/admin-guide.md", mustContain: ["Cloudflare Access", "PBKDF2", "wrangler secret put"] },
+  { file: "docs/ops.md", mustContain: ["wrangler deploy", "TURN", "MajorUpgrade"] },
+  { file: "docs/roadmap-v2.md", mustContain: ["Web 控制端", "ghcr.io", "MSIX"] },
+  { file: "docs/security.md", mustContain: ["fail-closed", "600000", "审计"] },
+  { file: "docs/launch-checklist.md", mustContain: ["UAC", "sha256sum -c", "真机清单"] },
+  // 根级元数据
+  { file: "README.md", mustContain: ["人工前置清单", "真机验证清单", "BLOCKED"] },
+  { file: "CONTRIBUTING.md", mustContain: ["门禁", "BLOCKED 不伪造", "四处同步"] },
+  { file: "LICENSE", mustContain: ["MIT"] },
+  { file: ".env.example", mustContain: ["TURN_API_KEY", "FLUTTER_STORAGE_BASE_URL"] },
 ];
 
 const failures = [];
@@ -25,7 +42,12 @@ for (const { file, mustContain } of DOCS) {
   const st = statSync(p);
   if (st.size < 50) { failures.push(`过小(${st.size}B): ${file}`); continue; }
   const text = readFileSync(p, "utf8");
-  if (file !== "docs/build-environment.md" && !text.includes(BANNER)) {
+  // 蓝图头声明仅要求卡1 六张蓝图文档（卡5 收尾文档与根级元数据不要求）
+  const BLUEPRINTS = [
+    "docs/architecture.md", "docs/dist-layout.md", "docs/session-state-machine.md",
+    "docs/contracts.md", "docs/turn-cost.md", "docs/wix-rationale.md",
+  ];
+  if (BLUEPRINTS.includes(file) && !text.includes(BANNER)) {
     failures.push(`缺蓝图头声明(“${BANNER}”): ${file}`);
   }
   for (const kw of mustContain) {

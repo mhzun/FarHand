@@ -153,3 +153,85 @@ BLOCKED:
 scripts/{assemble-dist.sh,check-dist.mjs,check-workflows.mjs}、docs/release-manifest.md、package.json（根，工程脚本）
 
 下一卡注意: 卡5 扩展 scripts/check-docs.mjs 清单至全部收尾文档 + README 首屏两张边界清单 + RUNLOG 终章（核对 PASS 证据链/无孤儿 BLOCKED）。
+
+## 卡5 · 收尾 · 2026-11-21T02:05+08:00
+
+状态: PASS（纯文档收尾卡，断言全过）
+
+断言:
+
+| 断言 | 命令 | 退出码 | 产物 | 结论 |
+|---|---|---|---|---|
+| docs 齐备（扩展清单） | `node scripts/check-docs.mjs` | 0 | 22 docs + ASSUMPTIONS.md 校验通过（含卡5 全部收尾文档与根级元数据 README/LICENSE/CONTRIBUTING/.env.example） | PASS |
+| Markdown 校验 | `npx --yes markdownlint-cli "docs/**/*.md" ASSUMPTIONS.md README.md CONTRIBUTING.md` | 0 | 0 error | PASS |
+| 人工清单首屏 | （结构断言，check-docs mustContain） | — | README 首屏两张边界清单（门禁位非附录）+ docs/launch-checklist.md 真机清单 | PASS |
+
+产物清单: README.md、LICENSE（MIT）、CONTRIBUTING.md、docs/{release,api,datachannel-protocol,self-connect,ui-choice,user-guide,admin-guide,ops,roadmap-v2,security,launch-checklist}.md、scripts/check-docs.mjs（扩展）
+
+下一卡注意: 无（终章）。
+
+---
+
+# RUNLOG 终章 · 五卡总览
+
+| 卡 | 状态 | 说明 |
+|---|---|---|
+| 卡1 架构蓝图 | **PASS** | 22 docs + ASSUMPTIONS(A-01~A-33 全待确认) + markdownlint 0 |
+| 卡2 实现 | **PARTIAL** | Worker dry-run 0 + npm test 30/30；cargo build/test 40/40；MSI EXIT=0；APK EXIT=0；Setup.exe/iOS/签名/真机类 BLOCKED |
+| 卡3 测试 | **PARTIAL** | 80/80 用例 PASS（S1-S7 7/7、T1-T11 11/11 双端）；覆盖率/MSI 生命周期/端到端 P2P BLOCKED |
+| 卡4 发布 | **PARTIAL** | check-dist 0 + sha256sum -c 0（5 产物）+ 工作流 lint 0 + 发布单据；CI artifact/签名 BLOCKED |
+| 卡5 收尾 | **PASS** | 文档齐备 + 两张边界清单门禁位 + markdownlint 0 |
+
+## 全部 BLOCKED 汇总（与两张边界清单一一对应，无孤儿）
+
+### 人工前置清单（缺凭据/账号）
+
+| BLOCKED 项 | 影响范围 | 首次登记 | 边界清单归属 |
+|---|---|---|---|
+| Cloudflare 账号（wrangler login） | Worker 真实部署 | 卡2 | README 人工前置① |
+| TURN API Key Secret | /turn/credential 真实签发（两分支测试已真做） | 卡2 | ① |
+| PBKDF2_PEPPER / ADMIN_PASSWORD_HASH 生产值 | 管理面登录生产可用 | 卡3 | ① |
+| 域名与 TLS（信令 WSS） | 信令接入 | 卡2 | ② |
+| Windows 代码签名证书 | MSI/exe 全 UNSIGNED + 旁置标注 | 卡2 | ③ |
+| Android release keystore | 仅 debug APK | 卡2 | ④ |
+| Cloudflare Access 策略 | /admin 边缘圈定（代码侧已就绪） | 卡2 | ⑤ |
+| GitHub 远端仓库 | CI artifact/Release 上传（工作流文件已交付） | 卡4 | （CI 环境） |
+
+### 真机验证清单（缺设备/交互会话）
+
+| BLOCKED 项 | 影响范围 | 首次登记 | 边界清单归属 |
+|---|---|---|---|
+| UAC 窗口画面与操作 | 跨会话注入验证 | 卡2 | README 真机① |
+| 登录画面（会话 0）连接 | 同上 | 卡2 | ② |
+| 无人值守重启后自动重连 | 服务守护验证 | 卡2 | ③ |
+| WebView2 真机内存曲线（≤400/300/80/100MB 基线） | 内存回归判定 | 卡2 | ④ |
+| MSI 全流程（装/升/修/卸含弹窗） | 生命周期验证（360 安装防护拦截无人值守 msiexec——放行后一键重跑 scripts/test-msi-lifecycle.sh） | 卡3 | ⑤ |
+
+### 本机环境类（人工放行/换环境）
+
+| BLOCKED 项 | 缺什么 | 首次登记 |
+|---|---|---|
+| WiX 5.0.2 Bal 扩展装载 | 官方扩展可用环境（本机疑似 360 干扰下载校验/资源解压；v5 bal ns 已探明）→ FarHand-Setup.exe 不出本体 | 卡2 |
+| cargo-llvm-cov 安装（3 次 os error 5） | 360 放行或 Linux root（tarpaulin）→ Rust 行覆盖率报告 | 卡3 |
+| 端到端 P2P 双进程集成 | WebRTC 媒体栈接线 + 真实网络会话 | 卡3 |
+| tc/netem 弱网 | Linux root（已降级单元级模拟并标注） | 卡3 |
+| WebView2 承载层构建验证 | MSVC 工具链（本机 GNU 工具链）+ 真机 UI 会话 | 卡2 |
+| serde/serde_json 依赖（agent crate 手写 JSON 替代） | 360 拦截 serde_core build script；如环境干净可恢复 serde | 卡2 |
+
+### 孤儿核对
+
+- 每个 PASS 均有证据链（命令+退出码+产物，见各卡断言表）✓
+- 每个 BLOCKED 均出现在 README 两张清单或"本机环境类"（含处置路径）✓
+- 无"没人认领的阻塞项" ✓
+- 文档与 RUNLOG 状态一致：所有文档对未实现/未验证项均如实标注 BLOCKED，无"写成已完成"的 BLOCKED 项 ✓
+
+## 下一步建议（按收益排序）
+
+1. **补 Cloudflare 凭据并部署**（人工前置①②⑤）：`wrangler login` + 三个 secret + Access 策略——解锁真实签发/部署/审计链路；两分支测试已就绪可立即验证翻转。
+2. **本机 360 放行后一键重跑**：`scripts/test-msi-lifecycle.sh`（MSI 生命周期）+ `cargo install cargo-llvm-cov`（覆盖率报告）——两条 BLOCKED 即转 PASS。
+3. **签名与商店**：Authenticode 证书 → 重跑 assemble-dist.sh（BUILD_INFO.signed 翻转）；Android keystore → `flutter build apk --release`。
+4. **媒体栈接线（最大工程项）**：webrtc-rs 接入 agent/host（信令客户端+采集管线+注入回路），随后端到端 P2P 集成用例与真机清单五项逐条关闭。
+5. **CI 启用**：建 GitHub 远端仓库，推 .github/workflows/ci.yml，artifact/Release 自动化接通。
+6. **假设确认**：ASSUMPTIONS.md A-01~A-33 逐条复核（尤其 A-17 管理面形态、A-22 文件限制、A-34 排队超时 TTL）。
+
+环境复跑提示（本机特有适配，已固化在 docs/build-environment.md）：Rust 走 TUNA 镜像；Flutter/gradle 走 aliyun+flutter-io.cn（settings.gradle.kts 引擎仓库置首）；flutter_webrtc 需 NDK r28b + platform-31 + CMake 3.22.1（均已装）+ compileSdk 36 + kotlin.incremental=false。

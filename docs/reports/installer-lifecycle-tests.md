@@ -17,6 +17,7 @@ $ msiexec /i deploy/wix/farhand.msi /qn /l*v build/msi-lifecycle.log
 ```
 
 判定依据：
+
 1. /qn 下 msiexec 无 UI，正常安装/失败均应秒级返回退出码（0/1602/1618/1619…）；
 2. verbose 日志 0 字节说明 Windows Installer 引擎未进入执行阶段——符合外部防护软件在
    安装启动前拦截挂起（等待人工确认弹窗）的特征；本机运行 360 安全卫士（ZhuDongFangYu 主动防御）；

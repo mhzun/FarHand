@@ -25,6 +25,7 @@ flowchart LR
 ```
 
 要点：
+
 1. **服务在会话 0**（MSI ServiceInstall 已声明：LocalSystem、自动启动、失败恢复 60/60/120 每日重置）。
 2. 采集使用系统级 API（Windows.Graphics.Capture 优先 / DXGI Desktop Duplication 兜底）在会话 0 对交互桌面做 DWM 复制——采集不依赖 UI 会话，锁屏/Secure Desktop 仍有画面。
 3. 键鼠注入由服务跨会话 SendInput 到目标输入桌面；UAC Secure Desktop 的输入面由 LocalSystem 覆盖。
