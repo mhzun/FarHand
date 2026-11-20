@@ -1,0 +1,15 @@
+{
+  "name": "farhand",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "FarHand（远手）开源远程控制软件 — 仓库级工程脚本",
+  "scripts": {
+    "check:docs": "node scripts/check-docs.mjs",
+    "check:dist": "node scripts/check-dist.mjs",
+    "check:workflows": "node scripts/check-workflows.mjs"
+  },
+  "devDependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}

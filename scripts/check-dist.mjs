@@ -33,7 +33,8 @@ for (const dir of PRODUCT_DIRS) {
   for (const entry of readdirSync(full)) {
     const p = join(full, entry);
     if (statSync(p).isDirectory()) continue;
-    if (entry.endsWith(".sha256") || entry === "BUILD_INFO.json" || AUX_NAMES.has(entry)) continue;
+    // .txt 为"产物旁标注"（UNSIGNED/debug 说明），非产物本体，不参与三件套
+    if (entry.endsWith(".sha256") || entry === "BUILD_INFO.json" || AUX_NAMES.has(entry) || entry.endsWith(".txt")) continue;
     // 本体文件：检查三件套
     products.push(relative(DIST, p));
     const shaSide = `${p}.sha256`;
@@ -88,6 +89,11 @@ if (existsSync(sumsDir)) {
       for (const dir of readdirSync(DIST)) {
         const candidate = join(DIST, dir, fname.trim());
         if (existsSync(candidate) && !statSync(candidate).isDirectory()) { target = candidate; break; }
+      }
+      if (!target) {
+        // checksums 行可带 dist/ 前缀（相对仓库根，sha256sum -c 口径）
+        const rootPath = join(process.cwd(), fname.trim());
+        if (existsSync(rootPath) && !statSync(rootPath).isDirectory()) target = rootPath;
       }
       if (!target) {
         failures.push(`checksums/${entry} 引用的文件不存在: ${fname}`);

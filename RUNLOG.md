@@ -123,3 +123,33 @@ BLOCKED:
 server/test/admin-auth.test.ts、session 三方法双端、scripts/lcov-summary.py、client/coverage/lcov.info
 
 下一卡注意: 卡4 按 spec-dist规范 组装 dist/ 三件套（MSI+agent+host exe+APK+Worker bundle），run scripts/check-dist.mjs 断言；签名全 UNSIGNED 标注；CI artifact 项 BLOCKED（无 GitHub 仓库）。
+
+## 卡4 · 发布 · 2026-11-21T01:55+08:00
+
+状态: PARTIAL（可自动化断言全部 PASS；CI artifact/签名 BLOCKED 已登记）
+
+断言:
+
+| 断言 | 命令 | 退出码 | 产物 | 结论 |
+|---|---|---|---|---|
+| dist 三件套门禁 | `node scripts/check-dist.mjs` | 0 | 5 产物三件套齐备（windows-setup/windows-portable/android/cloudflare + checksums 汇总一致） | PASS |
+| 校验和复核 | `sha256sum -c dist/checksums/all.sha256` | 0 | 5/5 OK（产物本体哈希，行路径相对仓库根） | PASS |
+| CI 工作流 lint | `node scripts/check-workflows.mjs` | 0 | .github/workflows/ci.yml YAML 解析 + Actions 结构校验（等价 lint：action-validator npm 包不存在 E404，卡面允许"或等价 lint"） | PASS |
+| 发布单据 | — | — | docs/release-manifest.md（UNSIGNED/BLOCKED 显式列出 + 人工前置项） | PASS |
+
+流程执行: scripts/assemble-dist.sh 组装 dist/（产物落位 → 每产物 .sha256 → BUILD_INFO.json per 目录 → checksums 汇总 → BLOCKED.md → release-notes）。
+
+BLOCKED:
+
+| 缺什么 | 影响下游 |
+|---|---|
+| GitHub 远端仓库/CI 运行环境 | CI 实际 artifact 上传、GitHub Release（工作流文件已交付，.github/workflows/ci.yml） |
+| Authenticode 证书 | MSI/exe 签名（全部 UNSIGNED + 旁置标注） |
+| WiX Bal 扩展可用环境（继承卡2） | FarHand-Setup.exe 不出本体（checksums/BLOCKED.md 登记） |
+| Android release keystore（继承） | release APK 不出本体 |
+| macOS（继承） | iOS 产物不建 dist/ios/ 目录产物 |
+
+产物清单: dist/{windows-setup,windows-portable,android,cloudflare,checksums,release-notes}/ 全树、
+scripts/{assemble-dist.sh,check-dist.mjs,check-workflows.mjs}、docs/release-manifest.md、package.json（根，工程脚本）
+
+下一卡注意: 卡5 扩展 scripts/check-docs.mjs 清单至全部收尾文档 + README 首屏两张边界清单 + RUNLOG 终章（核对 PASS 证据链/无孤儿 BLOCKED）。
