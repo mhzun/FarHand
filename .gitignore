@@ -1,0 +1,8 @@
+_docs_extract/
+_tools_install/
+dist/
+node_modules/
+target/
+build/
+.dart_tool/
+*.log
